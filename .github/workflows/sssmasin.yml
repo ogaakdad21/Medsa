@@ -1,4 +1,4 @@
-name: AA_Test_Win 11
+name: ter_Win 11
 on:
   workflow_dispatch:
 
