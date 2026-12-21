@@ -20,7 +20,7 @@ on:
         options: ['أفضل جودة','2160p','1440p','1080p','720p','480p','360p']
         default: 'أفضل جودة'
       cookies:
-        description: 'اختياري: محتوى cookies.txt (إذا ظهر خطأ 403)'
+        description: 'اختياري: محتوى cookies.txt عند خطأ 403'
         required: false
         type: string
 
@@ -36,22 +36,22 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
     env:
       YT_URL: ${{ inputs.url || '' }}
       MODE: ${{ inputs.mode || 'فيديو MP4' }}
       QUALITY: ${{ inputs.quality || 'أفضل جودة' }}
       COOKIES: ${{ inputs.cookies || '' }}
       REPO: ${{ github.repository }}
-      OWNER: ${{ github.repository_owner }}
     steps:
-      # ===== 1) توليد صفحة HTML ديناميكياً =====
-      - name: توليد صفحة HTML
+      - name: "1) توليد صفحة HTML"
         run: |
           mkdir -p site
-          python3 << 'PYEOF'
-import os, json
-
-html = r"""<!DOCTYPE html>
+          cat > site/index.html <<'HTMLEOF'
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -132,7 +132,7 @@ footer{text-align:center;color:var(--mut);font-size:13px;margin-top:40px;line-he
     </div>
     <div id="qualityBox">
       <div class="lbl">اختر الجودة</div>
-      <div class="chips" id="chips">
+      <div class="chips">
         <div class="chip active" data-q="max">أفضل جودة</div>
         <div class="chip" data-q="2160">4K</div>
         <div class="chip" data-q="1440">2K</div>
@@ -179,39 +179,35 @@ const $=id=>document.getElementById(id);
 let mode='video',quality='max';
 const host=location.hostname,owner=host.split('.')[0];
 const repo=location.pathname.split('/')[1]||'';
-const base=`https://github.com/${owner}/${repo}`;
-$('repoLink').href=base;$('actionsLink').href=base+'/actions/workflows/downloader.yml';
+const base='https://github.com/'+owner+'/'+repo;
+$('repoLink').href=base;$('actionsLink').href=base+'/actions';
 $('yr').textContent=new Date().getFullYear();
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));t.classList.add('active');mode=t.dataset.mode;$('qualityBox').style.display=mode==='video'?'block':'none';$('audioOpts').style.display=mode==='audio'?'block':'none'});
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active'));c.classList.add('active');quality=c.dataset.q});
 $('pasteBtn').onclick=async()=>{try{$('url').value=await navigator.clipboard.readText()}catch(e){$('url').focus()}};
 $('go').onclick=download;
 function setStatus(cls,txt){const s=$('status');s.className='status '+cls;s.style.display='block';s.innerHTML=txt}
-async function tryInstance(inst,payload){const ctrl=new AbortController();const to=setTimeout(()=>ctrl.abort(),20000);try{const r=await fetch(inst+'/',{method:'POST',signal:ctrl.signal,headers:{'Accept':'application/json','Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();clearTimeout(to);if(d.status==='tunnel'||d.status==='redirect')return d;throw new Error(d.error?.code||'failed')}catch(e){clearTimeout(to);throw e}}
-async function download(){const url=$('url').value.trim();if(!/youtube\.com|youtu\.be/.test(url))return setStatus('err','❌ الصق رابط يوتيوب صحيح');$('go').disabled=true;$('spin').style.display='inline-block';$('goTxt').textContent='جاري المعالجة...';$('result').style.display='none';$('serverBox').style.display='none';setStatus('','⏳ جاري الاتصال بالخوادم...');const payload={url,filenameStyle:'basic'};if(mode==='audio'){payload.downloadMode='audio';payload.audioFormat=$('afmt').value;payload.audioBitrate='320'}else{payload.downloadMode='auto';payload.videoQuality=quality;payload.youtubeVideoContainer=$('fmt').value;payload.youtubeVideoCodec='h264'}for(const inst of API_INSTANCES){try{const d=await tryInstance(inst,payload);showResult(d.url,d.filename,'✅ تم تجهيز ملفك — اضغط تحميل');$('go').disabled=false;$('spin').style.display='none';$('goTxt').textContent='⬇️ تحميل الآن';return}catch(e){}}setStatus('err','⚠️ الخوادم العامة محجوبة — استخدم <b>سيرفر التحميل</b> بالأسفل (مضمون)');$('serverBox').style.display='block';$('go').disabled=false;$('spin').style.display='none';$('goTxt').textContent='⬇️ تحميل الآن'}
+async function tryInstance(inst,payload){const ctrl=new AbortController();const to=setTimeout(()=>ctrl.abort(),20000);try{const r=await fetch(inst+'/',{method:'POST',signal:ctrl.signal,headers:{'Accept':'application/json','Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();clearTimeout(to);if(d.status==='tunnel'||d.status==='redirect')return d;throw new Error(d.error&&d.error.code||'failed')}catch(e){clearTimeout(to);throw e}}
+async function download(){const url=$('url').value.trim();if(!/youtube\.com|youtu\.be/.test(url))return setStatus('err','❌ الصق رابط يوتيوب صحيح');$('go').disabled=true;$('spin').style.display='inline-block';$('goTxt').textContent='جاري المعالجة...';$('result').style.display='none';$('serverBox').style.display='none';setStatus('','⏳ جاري الاتصال بالخوادم...');const payload={url:url,filenameStyle:'basic'};if(mode==='audio'){payload.downloadMode='audio';payload.audioFormat=$('afmt').value;payload.audioBitrate='320'}else{payload.downloadMode='auto';payload.videoQuality=quality;payload.youtubeVideoContainer=$('fmt').value;payload.youtubeVideoCodec='h264'}for(const inst of API_INSTANCES){try{const d=await tryInstance(inst,payload);showResult(d.url,d.filename,'✅ تم تجهيز ملفك — اضغط تحميل');$('go').disabled=false;$('spin').style.display='none';$('goTxt').textContent='⬇️ تحميل الآن';return}catch(e){}}setStatus('err','⚠️ الخوادم العامة محجوبة — استخدم <b>سيرفر التحميل</b> بالأسفل (مضمون)');$('serverBox').style.display='block';$('go').disabled=false;$('spin').style.display='none';$('goTxt').textContent='⬇️ تحميل الآن'}
 function showResult(link,title,msg){$('rTitle').textContent='📄 '+(title||'file');$('rMeta').textContent=msg;const a=$('rLink');a.href=link;a.download=title||'file';$('result').style.display='block'}
-fetch('result.json?nocache='+Date.now()).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.url)showResult(d.url,d.title||d.file,`🖥️ جاهز من السيرفر • ${Math.round(d.size/1048576)} MB • ${new Date(d.date).toLocaleString('ar')}`)}).catch(()=>{});
+fetch('result.json?nocache='+Date.now()).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.url)showResult(d.url,d.title||d.file,'🖥️ جاهز من السيرفر • '+Math.round(d.size/1048576)+' MB • '+new Date(d.date).toLocaleString('ar'))}).catch(()=>{});
 </script>
 </body>
-</html>"""
+</html>
+HTMLEOF
+          echo "✅ تم توليد index.html ($(wc -c < site/index.html) bytes)"
 
-with open('site/index.html','w',encoding='utf-8') as f:
-    f.write(html)
-print('✅ تم توليد index.html')
-PYEOF
-
-      # ===== 2) تحميل الفيديو/الصوت (فقط عند وجود رابط) =====
-      - name: تثبيت yt-dlp و ffmpeg
+      - name: "2) تثبيت الأدوات"
         if: ${{ env.YT_URL != '' }}
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           python3 -m pip install --upgrade pip yt-dlp
 
-      - name: تجهيز الكوكيز
+      - name: "3) تجهيز الكوكيز (اختياري)"
         if: ${{ env.COOKIES != '' }}
         run: echo "$COOKIES" > cookies.txt
 
-      - name: تحميل الملف من يوتيوب
+      - name: "4) تحميل الفيديو/الصوت"
         if: ${{ env.YT_URL != '' }}
         run: |
           mkdir -p out
@@ -222,52 +218,47 @@ PYEOF
           esac
           if [ -n "$H" ]; then FMT="bestvideo[height<=$H]+bestaudio/best[height<=$H]/best"
           else FMT="bestvideo+bestaudio/best"; fi
-          OPTS="--restrict-filenames --no-playlist -o out/media.%(ext)s"
-          set +e
           case "$MODE" in
-            "صوت MP3")   yt-dlp -x --audio-format mp3 --audio-quality 320K $CK $OPTS "$YT_URL" ;;
-            "صوت M4A")   yt-dlp -x --audio-format m4a $CK $OPTS "$YT_URL" ;;
-            "فيديو WEBM") yt-dlp -f "$FMT" --merge-output-format webm $CK $OPTS "$YT_URL" ;;
-            "فيديو MKV")  yt-dlp -f "$FMT" --merge-output-format mkv $CK $OPTS "$YT_URL" ;;
-            *)            yt-dlp -f "$FMT" --merge-output-format mp4 $CK $OPTS "$YT_URL" ;;
+            "صوت MP3")   ARGS=(-x --audio-format mp3 --audio-quality 320K);;
+            "صوت M4A")   ARGS=(-x --audio-format m4a);;
+            "فيديو WEBM") ARGS=(-f "$FMT" --merge-output-format webm);;
+            "فيديو MKV")  ARGS=(-f "$FMT" --merge-output-format mkv);;
+            *)            ARGS=(-f "$FMT" --merge-output-format mp4);;
           esac
-          if [ $? -ne 0 ]; then
-            echo "⚠️ إعادة المحاولة عبر web_embedded..."
-            yt-dlp --extractor-args "youtube:player_client=web_embedded" \
-              -f "$FMT" --merge-output-format mp4 $CK $OPTS "$YT_URL"
-          fi
+          yt-dlp "${ARGS[@]}" $CK --restrict-filenames --no-playlist -o "out/media.%(ext)s" "$YT_URL" \
+            || yt-dlp "${ARGS[@]}" $CK --extractor-args "youtube:player_client=web_embedded" --restrict-filenames --no-playlist -o "out/media.%(ext)s" "$YT_URL"
 
-      - name: إنشاء Release + result.json
+      - name: "5) إنشاء Release + result.json"
         if: ${{ env.YT_URL != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          FILE=$(ls out/ | head -1)
-          if [ -z "$FILE" ]; then echo "❌ لم يتم تحميل ملف"; exit 1; fi
+          FILE=$(ls out/ 2>/dev/null | head -1)
+          if [ -z "$FILE" ]; then echo "❌ لم يتم تحميل أي ملف"; exit 1; fi
           SIZE=$(stat -c%s "out/$FILE")
           TITLE=$(yt-dlp --skip-download --print "%(title)s" "$YT_URL" 2>/dev/null || echo "$FILE")
           TAG="dl-$(date +%s)"
-          gh release create "$TAG" "out/$FILE" --title "ملف $TAG" --notes "تم التحميل تلقائياً"
+          gh release create "$TAG" "out/$FILE" --title "ملف $TAG" --notes "تم التحميل تلقائياً عبر GitHub Actions"
           DIRECT="https://github.com/$REPO/releases/download/$TAG/$FILE"
-          python3 - "$FILE" "$SIZE" "$DIRECT" "$TITLE" <<'EOF'
-import json,sys,os
-f,s,u,t=sys.argv[1:5]
-json.dump({"title":t,"file":f,"size":int(s),"url":u,"date":os.environ.get("GITHUB_RUN_ATTEMPT","")},
+          DATE=$(date -Iseconds)
+          python3 - "$FILE" "$SIZE" "$DIRECT" "$TITLE" "$DATE" <<'EOF'
+import json,sys
+f,s,u,t,dt=sys.argv[1:6]
+json.dump({"title":t,"file":f,"size":int(s),"url":u,"date":dt},
           open("site/result.json","w"),ensure_ascii=False)
 EOF
           echo "🔗 الرابط المباشر: $DIRECT" >> $GITHUB_STEP_SUMMARY
 
-      # ===== 3) النشر على GitHub Pages =====
-      - name: رفع الموقع
+      - name: "6) رفع الموقع"
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
-      - name: النشر
+      - name: "7) النشر على Pages"
         id: pages
         uses: actions/deploy-pages@v4
 
-      - name: 🌐 رابط الموقع
+      - name: "8) الرابط النهائي"
         run: |
           echo "### ✅ موقعك المباشر:" >> $GITHUB_STEP_SUMMARY
           echo "**https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/**" >> $GITHUB_STEP_SUMMARY
