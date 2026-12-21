@@ -1,84 +1,273 @@
-name: AAAA_Test_Win 11 (Externalized)
+name: YouTube Downloader Site
 
 on:
+  push:
+    branches: [ main ]
   workflow_dispatch:
+    inputs:
+      url:
+        description: 'رابط فيديو اليوتيوب (اتركه فارغاً لبناء الموقع فقط)'
+        required: false
+        type: string
+      mode:
+        description: 'نوع الملف'
+        type: choice
+        options: ['فيديو MP4','فيديو WEBM','فيديو MKV','صوت MP3','صوت M4A']
+        default: 'فيديو MP4'
+      quality:
+        description: 'جودة الفيديو'
+        type: choice
+        options: ['أفضل جودة','2160p','1440p','1080p','720p','480p','360p']
+        default: 'أفضل جودة'
+      cookies:
+        description: 'اختياري: محتوى cookies.txt (إذا ظهر خطأ 403)'
+        required: false
+        type: string
 
-env:
-  # رابط config.zip على Dropbox (يجب أن ينتهي بـ dl=1 ليكون التحميل مباشراً)
-  ZIP_URL: "https://www.dropbox.com/scl/fo/j8ajkjjiilzdjdukz0qrg/APPWZxmxX5FQKhIwJGm7FhE?rlkey=dd0gwuen6fnhq7a4mg45hi4sj&st=bqspyk3c&dl=1"
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  deployment:
-    runs-on: windows-latest
-    timeout-minutes: 800
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      YT_URL: ${{ inputs.url || '' }}
+      MODE: ${{ inputs.mode || 'فيديو MP4' }}
+      QUALITY: ${{ inputs.quality || 'أفضل جودة' }}
+      COOKIES: ${{ inputs.cookies || '' }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      # ===== 1) توليد صفحة HTML ديناميكياً =====
+      - name: توليد صفحة HTML
+        run: |
+          mkdir -p site
+          python3 << 'PYEOF'
+import os, json
 
-      - name: 1. Download and Extract config.zip
-        shell: pwsh
+html = r"""<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>محمّل يوتيوب | TubeGrab</title>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0e17;--card:#121826;--line:#232c42;--txt:#e8edf7;--mut:#8b96ad;--acc:#ff2d55;--acc2:#ff7a00;--ok:#22c55e;--err:#ef4444}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Tajawal',sans-serif}
+body{background:var(--bg);color:var(--txt);min-height:100vh}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(600px 300px at 80% -10%,rgba(255,45,85,.18),transparent),radial-gradient(500px 300px at 10% 20%,rgba(124,58,237,.15),transparent)}
+.wrap{max-width:860px;margin:0 auto;padding:24px 18px 60px;position:relative}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 0 30px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:20px}
+.logo .dot{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc),var(--acc2));font-size:20px}
+.gh{color:var(--mut);text-decoration:none;font-size:14px;border:1px solid var(--line);padding:8px 14px;border-radius:10px;transition:.2s}
+.gh:hover{color:var(--txt);border-color:var(--acc)}
+.hero{text-align:center;margin:26px 0 34px}
+.hero h1{font-size:clamp(28px,5vw,44px);font-weight:900;line-height:1.3}
+.hero h1 span{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--mut);margin-top:10px;font-size:17px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.tabs{display:flex;gap:8px;background:#0d1320;border:1px solid var(--line);border-radius:14px;padding:6px;margin-bottom:20px}
+.tab{flex:1;padding:12px;border:none;border-radius:10px;background:transparent;color:var(--mut);font-size:16px;font-weight:700;cursor:pointer;transition:.2s;font-family:inherit}
+.tab.active{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff}
+.field{position:relative;margin-bottom:18px}
+.field input{width:100%;padding:16px 120px 16px 16px;background:#0d1320;border:1px solid var(--line);border-radius:14px;color:var(--txt);font-size:16px;direction:ltr;text-align:left;transition:.2s;font-family:inherit}
+.field input:focus{outline:none;border-color:var(--acc)}
+.paste{position:absolute;left:8px;top:50%;transform:translateY(-50%);background:#1b2438;color:var(--txt);border:1px solid var(--line);padding:9px 14px;border-radius:10px;cursor:pointer;font-family:inherit;font-size:14px}
+.paste:hover{border-color:var(--acc)}
+.lbl{color:var(--mut);font-size:14px;margin-bottom:10px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.chip{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:#0d1320;color:var(--mut);cursor:pointer;font-size:14px;font-weight:700;transition:.2s}
+.chip.active{border-color:var(--acc);color:#fff;background:rgba(255,45,85,.15)}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.sel{flex:1;min-width:160px}
+.sel select{width:100%;padding:13px 14px;background:#0d1320;border:1px solid var(--line);border-radius:12px;color:var(--txt);font-size:15px;font-family:inherit;cursor:pointer}
+.btn{width:100%;padding:17px;border:none;border-radius:14px;cursor:pointer;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;font-size:18px;font-weight:900;font-family:inherit;transition:.2s;display:flex;align-items:center;justify-content:center;gap:10px}
+.btn:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(255,45,85,.35)}
+.btn:disabled{opacity:.6;cursor:wait;transform:none}
+.spin{width:20px;height:20px;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite;display:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.status{margin-top:16px;padding:14px 16px;border-radius:12px;font-size:15px;display:none;border:1px solid var(--line);background:#0d1320}
+.status.ok{border-color:rgba(34,197,94,.4);color:var(--ok)}
+.status.err{border-color:rgba(239,68,68,.4);color:var(--err)}
+.result{margin-top:20px;border:1px solid rgba(34,197,94,.4);border-radius:16px;padding:20px;display:none;background:rgba(34,197,94,.06)}
+.result h3{font-size:17px;margin-bottom:6px}
+.result .meta{color:var(--mut);font-size:14px;margin-bottom:14px}
+.dl{display:inline-block;padding:13px 26px;border-radius:12px;text-decoration:none;background:var(--ok);color:#04110a;font-weight:900;font-size:16px}
+.server{margin-top:18px;border:1px dashed var(--acc);border-radius:14px;padding:18px;display:none}
+.server h3{color:var(--acc);margin-bottom:8px}
+.server ol{color:var(--mut);padding-right:20px;line-height:2;font-size:14px}
+.server a{color:var(--acc2);font-weight:700}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:34px}
+.f{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:center}
+.f .ic{font-size:26px}.f h4{margin:8px 0 4px;font-size:15px}.f p{color:var(--mut);font-size:13px}
+footer{text-align:center;color:var(--mut);font-size:13px;margin-top:40px;line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><div class="dot">▶</div> TubeGrab</div>
+    <a class="gh" id="repoLink" target="_blank">⚙️ سيرفر التحميل</a>
+  </header>
+  <div class="hero">
+    <h1>حمّل أي فيديو من يوتيوب <span>بكل الصيغ والجودات</span></h1>
+    <p>فيديو MP4 / WEBM / MKV حتى 4K — وصوت MP3 / M4A بجودة عالية — مجاناً</p>
+  </div>
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active" data-mode="video">🎥 فيديو</button>
+      <button class="tab" data-mode="audio">🎵 صوت فقط</button>
+    </div>
+    <div class="field">
+      <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=..." dir="ltr">
+      <button class="paste" id="pasteBtn">📋 لصق</button>
+    </div>
+    <div id="qualityBox">
+      <div class="lbl">اختر الجودة</div>
+      <div class="chips" id="chips">
+        <div class="chip active" data-q="max">أفضل جودة</div>
+        <div class="chip" data-q="2160">4K</div>
+        <div class="chip" data-q="1440">2K</div>
+        <div class="chip" data-q="1080">1080p</div>
+        <div class="chip" data-q="720">720p</div>
+        <div class="chip" data-q="480">480p</div>
+        <div class="chip" data-q="360">360p</div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="sel"><div class="lbl">الصيغة</div>
+        <select id="fmt"><option value="mp4">MP4</option><option value="webm">WEBM</option><option value="mkv">MKV</option></select>
+      </div>
+      <div class="sel" id="audioOpts" style="display:none"><div class="lbl">صيغة الصوت</div>
+        <select id="afmt"><option value="mp3">MP3 — 320kbps</option><option value="opus">OPUS</option><option value="ogg">OGG</option></select>
+      </div>
+    </div>
+    <button class="btn" id="go"><span class="spin" id="spin"></span><span id="goTxt">⬇️ تحميل الآن</span></button>
+    <div class="status" id="status"></div>
+    <div class="result" id="result">
+      <h3 id="rTitle"></h3><div class="meta" id="rMeta"></div>
+      <a class="dl" id="rLink" download>💾 تحميل الملف</a>
+    </div>
+    <div class="server" id="serverBox">
+      <h3>🖥️ التحميل عبر السيرفر (مضمون 100%)</h3>
+      <ol>
+        <li>افتح تبويب <a id="actionsLink" target="_blank">Actions</a> في المشروع</li>
+        <li>اضغط <b>Run workflow</b> ← الصق الرابط واختر الجودة ثم <b>Run</b></li>
+        <li>بعد دقيقة أعد فتح هذه الصفحة — سيظهر الملف هنا جاهزاً ✅</li>
+      </ol>
+    </div>
+  </div>
+  <div class="feat">
+    <div class="f"><div class="ic">🎞️</div><h4>كل جودات الفيديو</h4><p>من 360p حتى 4K</p></div>
+    <div class="f"><div class="ic">🎧</div><h4>استخراج الصوت</h4><p>MP3 / OPUS / OGG</p></div>
+    <div class="f"><div class="ic">🚀</div><h4>روابط مباشرة</h4><p>بدون انتظار أو إعلانات</p></div>
+    <div class="f"><div class="ic">🔒</div><h4>خصوصية تامة</h4><p>يعمل على حسابك</p></div>
+  </div>
+  <footer>صُنع بواسطة GitHub Actions + Pages — استخدمه للمحتوى المسموح به فقط. © <span id="yr"></span></footer>
+</div>
+<script>
+const API_INSTANCES=['https://cobalt-api.kwiatekmiki.com','https://cobalt-backend.canine.tools'];
+const $=id=>document.getElementById(id);
+let mode='video',quality='max';
+const host=location.hostname,owner=host.split('.')[0];
+const repo=location.pathname.split('/')[1]||'';
+const base=`https://github.com/${owner}/${repo}`;
+$('repoLink').href=base;$('actionsLink').href=base+'/actions/workflows/downloader.yml';
+$('yr').textContent=new Date().getFullYear();
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));t.classList.add('active');mode=t.dataset.mode;$('qualityBox').style.display=mode==='video'?'block':'none';$('audioOpts').style.display=mode==='audio'?'block':'none'});
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active'));c.classList.add('active');quality=c.dataset.q});
+$('pasteBtn').onclick=async()=>{try{$('url').value=await navigator.clipboard.readText()}catch(e){$('url').focus()}};
+$('go').onclick=download;
+function setStatus(cls,txt){const s=$('status');s.className='status '+cls;s.style.display='block';s.innerHTML=txt}
+async function tryInstance(inst,payload){const ctrl=new AbortController();const to=setTimeout(()=>ctrl.abort(),20000);try{const r=await fetch(inst+'/',{method:'POST',signal:ctrl.signal,headers:{'Accept':'application/json','Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();clearTimeout(to);if(d.status==='tunnel'||d.status==='redirect')return d;throw new Error(d.error?.code||'failed')}catch(e){clearTimeout(to);throw e}}
+async function download(){const url=$('url').value.trim();if(!/youtube\.com|youtu\.be/.test(url))return setStatus('err','❌ الصق رابط يوتيوب صحيح');$('go').disabled=true;$('spin').style.display='inline-block';$('goTxt').textContent='جاري المعالجة...';$('result').style.display='none';$('serverBox').style.display='none';setStatus('','⏳ جاري الاتصال بالخوادم...');const payload={url,filenameStyle:'basic'};if(mode==='audio'){payload.downloadMode='audio';payload.audioFormat=$('afmt').value;payload.audioBitrate='320'}else{payload.downloadMode='auto';payload.videoQuality=quality;payload.youtubeVideoContainer=$('fmt').value;payload.youtubeVideoCodec='h264'}for(const inst of API_INSTANCES){try{const d=await tryInstance(inst,payload);showResult(d.url,d.filename,'✅ تم تجهيز ملفك — اضغط تحميل');$('go').disabled=false;$('spin').style.display='none';$('goTxt').textContent='⬇️ تحميل الآن';return}catch(e){}}setStatus('err','⚠️ الخوادم العامة محجوبة — استخدم <b>سيرفر التحميل</b> بالأسفل (مضمون)');$('serverBox').style.display='block';$('go').disabled=false;$('spin').style.display='none';$('goTxt').textContent='⬇️ تحميل الآن'}
+function showResult(link,title,msg){$('rTitle').textContent='📄 '+(title||'file');$('rMeta').textContent=msg;const a=$('rLink');a.href=link;a.download=title||'file';$('result').style.display='block'}
+fetch('result.json?nocache='+Date.now()).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.url)showResult(d.url,d.title||d.file,`🖥️ جاهز من السيرفر • ${Math.round(d.size/1048576)} MB • ${new Date(d.date).toLocaleString('ar')}`)}).catch(()=>{});
+</script>
+</body>
+</html>"""
+
+with open('site/index.html','w',encoding='utf-8') as f:
+    f.write(html)
+print('✅ تم توليد index.html')
+PYEOF
+
+      # ===== 2) تحميل الفيديو/الصوت (فقط عند وجود رابط) =====
+      - name: تثبيت yt-dlp و ffmpeg
+        if: ${{ env.YT_URL != '' }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python3 -m pip install --upgrade pip yt-dlp
+
+      - name: تجهيز الكوكيز
+        if: ${{ env.COOKIES != '' }}
+        run: echo "$COOKIES" > cookies.txt
+
+      - name: تحميل الملف من يوتيوب
+        if: ${{ env.YT_URL != '' }}
+        run: |
+          mkdir -p out
+          CK=""; [ -f cookies.txt ] && CK="--cookies cookies.txt"
+          case "$QUALITY" in
+            2160p) H=2160;; 1440p) H=1440;; 1080p) H=1080;;
+            720p) H=720;; 480p) H=480;; 360p) H=360;; *) H="";;
+          esac
+          if [ -n "$H" ]; then FMT="bestvideo[height<=$H]+bestaudio/best[height<=$H]/best"
+          else FMT="bestvideo+bestaudio/best"; fi
+          OPTS="--restrict-filenames --no-playlist -o out/media.%(ext)s"
+          set +e
+          case "$MODE" in
+            "صوت MP3")   yt-dlp -x --audio-format mp3 --audio-quality 320K $CK $OPTS "$YT_URL" ;;
+            "صوت M4A")   yt-dlp -x --audio-format m4a $CK $OPTS "$YT_URL" ;;
+            "فيديو WEBM") yt-dlp -f "$FMT" --merge-output-format webm $CK $OPTS "$YT_URL" ;;
+            "فيديو MKV")  yt-dlp -f "$FMT" --merge-output-format mkv $CK $OPTS "$YT_URL" ;;
+            *)            yt-dlp -f "$FMT" --merge-output-format mp4 $CK $OPTS "$YT_URL" ;;
+          esac
+          if [ $? -ne 0 ]; then
+            echo "⚠️ إعادة المحاولة عبر web_embedded..."
+            yt-dlp --extractor-args "youtube:player_client=web_embedded" \
+              -f "$FMT" --merge-output-format mp4 $CK $OPTS "$YT_URL"
+          fi
+
+      - name: إنشاء Release + result.json
+        if: ${{ env.YT_URL != '' }}
         env:
-          # كلمة سر اختيارية: إذا لم يوجد Secret بهذا الاسم أو كان فارغاً، يُفكّ الملف بدون كلمة سر
-          ZIP_PASSWORD: ${{ secrets.ZIP_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $ErrorActionPreference = "Stop"
+          FILE=$(ls out/ | head -1)
+          if [ -z "$FILE" ]; then echo "❌ لم يتم تحميل ملف"; exit 1; fi
+          SIZE=$(stat -c%s "out/$FILE")
+          TITLE=$(yt-dlp --skip-download --print "%(title)s" "$YT_URL" 2>/dev/null || echo "$FILE")
+          TAG="dl-$(date +%s)"
+          gh release create "$TAG" "out/$FILE" --title "ملف $TAG" --notes "تم التحميل تلقائياً"
+          DIRECT="https://github.com/$REPO/releases/download/$TAG/$FILE"
+          python3 - "$FILE" "$SIZE" "$DIRECT" "$TITLE" <<'EOF'
+import json,sys,os
+f,s,u,t=sys.argv[1:5]
+json.dump({"title":t,"file":f,"size":int(s),"url":u,"date":os.environ.get("GITHUB_RUN_ATTEMPT","")},
+          open("site/result.json","w"),ensure_ascii=False)
+EOF
+          echo "🔗 الرابط المباشر: $DIRECT" >> $GITHUB_STEP_SUMMARY
 
-          $zipPath = Join-Path $env:RUNNER_TEMP "config.zip"
-          $dest    = Join-Path $env:RUNNER_TEMP "config_extracted"
+      # ===== 3) النشر على GitHub Pages =====
+      - name: رفع الموقع
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
 
-          # --- تحميل الملف ---
-          Write-Host "Downloading config.zip ..." -ForegroundColor Cyan
-          Invoke-WebRequest -Uri $env:ZIP_URL -OutFile $zipPath -UseBasicParsing
+      - name: النشر
+        id: pages
+        uses: actions/deploy-pages@v4
 
-          # --- التأكد أن الملف المحمّل zip فعلاً وليس صفحة HTML ---
-          $fs = [System.IO.File]::OpenRead($zipPath)
-          $b1 = $fs.ReadByte(); $b2 = $fs.ReadByte()
-          $fs.Close()
-          if ($b1 -ne 0x50 -or $b2 -ne 0x4B) {
-            throw "The downloaded file is not a valid ZIP. Check the link (it must end with dl=1)."
-          }
-
-          # --- فك الضغط (مع أو بدون كلمة سر) ---
-          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
-          New-Item -ItemType Directory -Path $dest | Out-Null
-
-          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
-          $sevenZipArgs = @("x", $zipPath, "-o$dest", "-y")
-          if ([string]::IsNullOrEmpty($env:ZIP_PASSWORD)) {
-            Write-Host "No password provided - extracting without password." -ForegroundColor Yellow
-          } else {
-            Write-Host "Password provided - extracting with password." -ForegroundColor Yellow
-            $sevenZipArgs += "-p$($env:ZIP_PASSWORD)"
-          }
-          & $sevenZip @sevenZipArgs
-          if ($LASTEXITCODE -ne 0) {
-            throw "Extraction failed (wrong password or corrupted zip)."
-          }
-
-          # --- البحث عن الملفين في أي مجلد داخل الـ zip ---
-          $files = @{
-            CONFIG_PS1 = "config.ps1"
-            MAIN_PS1   = "main_script.ps1"
-          }
-
-          foreach ($key in $files.Keys) {
-            $name  = $files[$key]
-            $found = Get-ChildItem -Path $dest -Recurse -File -Filter $name | Select-Object -First 1
-            if (-not $found) {
-              Write-Host "Contents of the zip:" -ForegroundColor Red
-              Get-ChildItem -Path $dest -Recurse | ForEach-Object { Write-Host $_.FullName }
-              throw "File '$name' was not found inside config.zip."
-            }
-            Write-Host "Found $name at: $($found.FullName)" -ForegroundColor Green
-            "$key=$($found.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          }
-
-      - name: 2. Execute Config and Main Script
-        shell: pwsh
+      - name: 🌐 رابط الموقع
         run: |
-          Write-Host "Loading configuration..." -ForegroundColor Cyan
-          . $env:CONFIG_PS1
-          Write-Host "Configuration loaded." -ForegroundColor Green
-
-          Write-Host "Executing main script..." -ForegroundColor Cyan
-          & $env:MAIN_PS1
+          echo "### ✅ موقعك المباشر:" >> $GITHUB_STEP_SUMMARY
+          echo "**https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/**" >> $GITHUB_STEP_SUMMARY
