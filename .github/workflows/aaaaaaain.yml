@@ -187,7 +187,7 @@ jobs:
               <div class="status" id="statusMsg"></div>
 
               <div class="note">
-                💡 لتفعيل التحميل المباشر من المتصفح، يمكنك ربط هذه الصفحة بواجهة برمجة (Backend API) مبنية على <strong>yt-dlp</strong>.
+                💡 لتفعيل التحميل المباشر من المتصفح، اربط هذه الصفحة بواجهة برمجة (Backend API) مبنية على <strong>yt-dlp</strong>.
               </div>
             </div>
 
@@ -256,8 +256,6 @@ jobs:
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
