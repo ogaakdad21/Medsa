@@ -1,628 +1,387 @@
-name: ter_Win 11
+name: Build two RustDesk copies
+
 on:
   workflow_dispatch:
 
+env:
+  SCITER_RUST_VERSION: "1.75" # https://github.com/rustdesk/rustdesk/discussions/7503, also 1.78 has ABI change which causes our sciter version not working, https://blog.rust-lang.org/2024/03/30/i128-layout-update.html
+  RUST_VERSION: "1.75" # sciter failed on m1 with 1.78 because of https://blog.rust-lang.org/2024/03/30/i128-layout-update.html
+  MAC_RUST_VERSION: "1.81" # 1.81 is requred for macos, because of https://github.com/yury/cidre requires 1.81
+  CARGO_NDK_VERSION: "3.1.2"
+  SCITER_ARMV7_CMAKE_VERSION: "3.29.7"
+  SCITER_NASM_DEBVERSION: "2.15.05-1"
+  LLVM_VERSION: "15.0.6"
+  # The builds below hold pub packages to flutter/pubspec.lock (`flutter pub get --enforce-lockfile`),
+  # the 3.44 ones through .github/patches/flutter_3.44_pubspec.lock.diff. A Flutter release whose SDK
+  # pins other package versions fails that check until the lock or the diff is regenerated with it.
+  FLUTTER_VERSION: "3.24.5"
+  ANDROID_FLUTTER_VERSION: "3.24.5"
+  # Windows arm64 only: the first stable Flutter to ship a native arm64 Windows Dart SDK +
+  # engine is 3.44. Every other platform except macOS arm64 (below) stays on FLUTTER_VERSION
+  # (3.24.5) until Windows 7 support is restored after the upstream-wide Flutter bump. The 3.44
+  # jobs patch the few 3.44-only source/pubspec changes on the fly (see "Patch RustDesk sources
+  # for Flutter 3.44").
+  FLUTTER_WINDOWS_ARM_VERSION: "3.44.9"
+  # macOS arm64 only: 3.24.5's engine crashes in attributedSubstringForProposedRange
+  # (https://github.com/rustdesk/rustdesk/issues/16817, https://github.com/flutter/flutter/issues/153157).
+  # x86_64 stays on FLUTTER_VERSION: 3.44's FlutterMacOS needs macOS 10.15 there, and it targets 10.14.
+  FLUTTER_MACOS_ARM_VERSION: "3.44.9"
+  # linux riscv64: the same 3.44 release as the arm64 builds and the 3.44 bridge. Flutter publishes
+  # no riscv64 engine; rustdesk-org/flutter-engine builds one per engine version (meta-flutter's
+  # riscv64 build, on a GitHub-hosted runner, with provenance attestation). A new
+  # FLUTTER_RISCV64_VERSION needs a run of its rustdesk-engine-riscv64 workflow first.
+  FLUTTER_RISCV64_VERSION: "3.44.9"
+  # From flutter_infra_release/releases/releases_linux.json; a new FLUTTER_RISCV64_VERSION needs it.
+  FLUTTER_RISCV64_SHA256: "a9120fa4a01048bdef438ddc3a2d4b7389662ea98a95db86eeaf10382bc4efcb"
+  # bin/internal/engine.version of FLUTTER_RISCV64_VERSION.
+  FLUTTER_RISCV64_ENGINE: "5a2a6a42cce67f965cf540fcecf616faca624aa1"
+  FLUTTER_RISCV64_ENGINE_SHA256: "a305a700a3edc91511beae6d8e7f48b7bde43ae36dcfc43aadf302ea8b1b7b18"
+  # for arm64 linux because official Dart SDK does not work
+  FLUTTER_ELINUX_VERSION: "3.16.9"
+  TAG_NAME: "${{ inputs.upload-tag }}"
+  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+  # vcpkg version: 2026.07.29
+  # If we change the `VCPKG COMMIT_ID`, please remember:
+  # 1. Call `$VCPKG_ROOT/vcpkg x-update-baseline` to update the baseline in `vcpkg.json`.
+  #  Or we may face build issue like 
+  #  https://github.com/rustdesk/rustdesk/actions/runs/14414119794/job/40427970174
+  # 2. Update the `VCPKG_COMMIT_ID` in `ci.yml`.
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  ARMV7_VCPKG_COMMIT_ID: "6f29f12e82a8293156836ad81cc9bf5af41fe836" # 2025.01.13, got "/opt/artifacts/vcpkg/vcpkg: No such file or directory" with latest version
+  VERSION: "1.5.5"
+  NDK_VERSION: "r28c"
+  #signing keys env variable checks
+  ANDROID_SIGNING_KEY: "${{ secrets.ANDROID_SIGNING_KEY }}"
+  MACOS_P12_BASE64: "${{ secrets.MACOS_P12_BASE64 }}"
+  UPLOAD_ARTIFACT: "${{ true }}"
+  PUBLISH_UPDATE_METADATA: "${{ inputs.publish-update-metadata }}"
+  SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}"
+
+# Builds that publish (upload-artifact: nightly and tags) neither restore nor save a cache: the
+# vcpkg binary, run-vcpkg, run-on-arch image and bridge caches are skipped there, and so is exporting
+# the cache token to the build steps. Other workflow runs can write those caches, so a published
+# binary must not be built from one. CI runs keep them. There is no rust-cache here: its ~2 GB
+# entries rarely hit within the repository's 10 GB cache limit and evicted everything else.
 jobs:
-  deployment:
-    runs-on: windows-latest
-    timeout-minutes: 800
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: ${{ false }}
+
+  build-RustDeskTempTopMostWindow:
+    uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
+    strategy:
+      fail-fast: false
+      matrix:
+        job:
+          - {
+              target: windows-2022,
+              platform: x64,
+            }
+    with:
+      upload-artifact: ${{ true }}
+      target: ${{ matrix.job.target }}
+      configuration: Release
+      platform: ${{ matrix.job.platform }}
+      target_version: Windows10
+
+  build-for-windows-flutter:
+    name: RustDesk${{ matrix.copy }}
+    needs: [build-RustDeskTempTopMostWindow, generate-bridge]
+    runs-on: ${{ matrix.job.os }}
     env:
-      TIME_JOB: "340"
-      aa2: "XCDOOD"
-      aa3: "Zxxz4444"
-      LINKS_LIST_URL: "https://tinyurl.com/ddaS441581"
-      KEY_CHOICE: "1"
-      PYTHONIOENCODING: "utf-8"
-
+      MSI_PLATFORM: ${{ matrix.job.arch == 'aarch64' && 'ARM64' || 'x64' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2]
+        job:
+          # - { target: i686-pc-windows-msvc        , os: windows-2022                  }
+          # - { target: x86_64-pc-windows-gnu       , os: windows-2022                  }
+          - {
+              target: x86_64-pc-windows-msvc,
+              os: windows-2022,
+              arch: x86_64,
+              flutter-arch: x64,
+              vcpkg-triplet: x64-windows-static,
+              build-args: "--vram",
+            }
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Export GitHub Actions cache environment variables
+        if: ${{ false }}
+        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
-      # 0.5 إخفاء نافذة hosted-compute-agent (إغلاقها بالخطأ يقتل البيئة)
-      - name: Hide GitHub Agent Console
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $HiderPath = 'C:\ProgramData\hide_agent.ps1'
-          @'
-          $src = @"
-          using System;
-          using System.Text;
-          using System.Runtime.InteropServices;
-          public class WinHider {
-              delegate bool EnumProc(IntPtr h, IntPtr l);
-              [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
-              [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-              [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-              [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-              [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
-              public static void Apply(bool show) {
-                  EnumWindows(delegate(IntPtr h, IntPtr l) {
-                      StringBuilder t = new StringBuilder(512);
-                      StringBuilder c = new StringBuilder(256);
-                      GetWindowText(h, t, 512);
-                      GetClassName(h, c, 256);
-                      string title = t.ToString();
-                      string cls = c.ToString();
-                      bool isConsole = (cls == "ConsoleWindowClass" || cls == "CASCADIA_HOSTING_WINDOW_CLASS");
-                      bool isAgent = title.IndexOf("hosted-compute-agent", StringComparison.OrdinalIgnoreCase) >= 0;
-                      if (isConsole && isAgent) {
-                          bool vis = IsWindowVisible(h);
-                          if (show && !vis) ShowWindow(h, 5);
-                          else if (!show && vis) ShowWindow(h, 0);
-                      }
-                      return true;
-                  }, IntPtr.Zero);
-              }
-          }
-          "@
-          Add-Type -TypeDefinition $src
-          while ($true) {
-              try { [WinHider]::Apply((Test-Path 'C:\show_agent.txt')) } catch {}
-              Start-Sleep -Seconds 1
-          }
-          '@ | Set-Content -Path $HiderPath -Encoding UTF8
-          Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $HiderPath
-          Start-Sleep -Seconds 5
-          Write-Host "Agent console hider started (create C:\show_agent.txt to show the window again)."
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
 
-      # 1. إعداد النظام، المستخدمين، RDP (على شبكة Tailscale فقط)، وتغيير دقة الشاشة
-      - name: System, RDP & Display Setup
-        continue-on-error: true
-        shell: pwsh
+      - name: Rename app and give each copy its own ID
+        shell: bash
         run: |
-          Write-Host "==== 1. CONFIGURING RDP, USERS & DISPLAY ===="
-          Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0 -Force
-          Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 0 -Force
-          netsh advfirewall firewall set rule group="Remote Desktop" new enable=Yes
-          # قصر RDP على شبكة Tailscale فقط (100.64.0.0/10)
+          F=libs/hbb_common/src/config.rs
+          sed -i 's/RwLock::new("RustDesk".to_owned())/RwLock::new("RustDesk${{ matrix.copy }}".to_owned())/' $F
+          sed -i 's/id &= 0x1FFFFFFF;/id = (id ^ (${{ matrix.copy }}u32 * 0x0155AA55)) \& 0x1FFFFFFF;/' $F
+          grep -q '"RustDesk${{ matrix.copy }}"' $F
+          grep -q '0x0155AA55' $F
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          # arm64 is on Flutter 3.44, so it needs the bridge generated with the same Flutter
+          # (its *.freezed.dart must match the freezed the arm64 build resolves). x64 and every
+          # other platform keep the default 3.22.3-generated bridge.
+          name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
+          path: ./
+
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Ensure unzip is available for Flutter
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+            echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install flutter
+        id: flutter
+        # arm64 builds with FLUTTER_WINDOWS_ARM_VERSION (>=3.44); x64 stays on FLUTTER_VERSION.
+        # subosito only ships an x64 Windows SDK (Flutter's release manifest lists x64 only),
+        # so it installs x64 on both arches. The arm64 runner re-bootstraps Dart to arm64 in
+        # the next step.
+        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225  # v2.12.0; https://github.com/subosito/flutter-action/issues/277
+        with:
+          channel: "stable"
+          flutter-version: ${{ matrix.job.arch == 'aarch64' && env.FLUTTER_WINDOWS_ARM_VERSION || env.FLUTTER_VERSION }}
+          architecture: x64
+
+      - name: Force arm64 Dart SDK + engine
+        # The x64 SDK subosito installs bundles an x64 Dart with a matching engine-dart-sdk.stamp,
+        # so update_dart_sdk.ps1 short-circuits (stamp matches -> return) and keeps x64 Dart;
+        # `flutter build windows` then targets the Dart VM's arch = x64, even on this arm64 host.
+        # On this native-arm64 runner (PROCESSOR_ARCHITECTURE=ARM64), deleting the stamp and
+        # re-running update_dart_sdk.ps1 pulls the arm64 Dart (available since Flutter 3.44.0).
+        # https://github.com/flutter/flutter/issues/186730#issuecomment-4573214964
+        if: ${{ matrix.job.arch == 'aarch64' }}
+        run: |
+          $flutterRoot = "${{ steps.flutter.outputs['CACHE-PATH'] }}"
+          Write-Host "PROCESSOR_ARCHITECTURE=$env:PROCESSOR_ARCHITECTURE"
+          Write-Host "Flutter root: $flutterRoot"
+          Remove-Item -Force "$flutterRoot\bin\cache\engine-dart-sdk.stamp" -ErrorAction SilentlyContinue
+          & "$flutterRoot\bin\internal\update_dart_sdk.ps1"
+          # Confirm the Dart we ended up with is arm64 ("on windows_arm64"); fail loudly if not.
+          $dartVer = & "$flutterRoot\bin\dart.bat" --version 2>&1 | Out-String
+          Write-Host $dartVer
+          if ($dartVer -notmatch "windows_arm64") {
+            Write-Error "Expected an arm64 Dart SDK but got: $dartVer"
+            exit 1
+          }
+          & "$flutterRoot\bin\flutter.bat" precache --windows
+          # Fail fast if precache pulled the wrong-arch Windows engine: an arm64 Dart should
+          # fetch windows-arm64 engine artifacts. Bailing here saves the ~25min Rust build.
+          $engineDir = "$flutterRoot\bin\cache\artifacts\engine"
+          Write-Host "Engine artifacts present:"
+          Get-ChildItem $engineDir -Directory | Select-Object -ExpandProperty Name | Write-Host
+          if (-not (Test-Path "$engineDir\windows-arm64-release")) {
+            Write-Error "Expected windows-arm64-release engine artifacts but they are missing (wrong-arch SDK)."
+            exit 1
+          }
+
+      # https://github.com/flutter/flutter/issues/155685
+      # x64 only: arm64 uses the stock native arm64 Windows engine, and the rustdesk/engine
+      # windows-x64-release.zip is built for the 3.24-era x64 engine (matches FLUTTER_VERSION).
+      - name: Replace engine with rustdesk custom flutter engine
+        if: ${{ matrix.job.arch == 'x86_64' }}
+        run: |
+          flutter doctor -v
+          flutter precache --windows
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          # The `main` release is re-uploaded in place: a new engine needs its hash here.
+          if ((Get-FileHash windows-x64-release.zip -Algorithm SHA256).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'windows-x64-release.zip: SHA-256 mismatch' }
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
+          mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+      - name: Patch flutter
+        # x64 stays on Flutter 3.24.5, which needs the dropdown filter patch.
+        # arm64 is on Flutter 3.44 (patched separately below) and does not use this patch.
+        if: ${{ matrix.job.arch == 'x86_64' }}
+        shell: bash
+        run: |
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
+          cd $(dirname $(dirname $(which flutter)))
+          if [[ "3.24.5" == ${{env.FLUTTER_VERSION}} ]]; then
+            git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+          fi
+
+      - name: Patch RustDesk sources for Flutter 3.44 (arm64)
+        # arm64 is on Flutter 3.44 (as is macOS arm64); apply its source/pubspec deltas on the fly
+        # (shared with the macOS arm64 build and the 3.44 bridge job) so the committed sources
+        # stay on Flutter 3.24.5.
+        # The script also patches pubspec.lock for the bumped deps.
+        if: ${{ matrix.job.arch == 'aarch64' }}
+        shell: bash
+        run: bash .github/patches/apply_flutter_3.44_source_patches.sh
+
+      - name: Get Flutter packages (lockfile enforced)
+        # `flutter pub get`, not `flutter packages pub get`: that one only forwards to `dart pub`.
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.SCITER_RUST_VERSION }}
+          targets: ${{ matrix.job.target }}
+          components: "rustfmt"
+
+      - name: Setup vcpkg with Github Actions binary cache
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: ${{ true }}
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        if: ${{ false }}
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: ${{ matrix.job.target }}
+
+      - name: Install vcpkg dependencies
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources || 'clear' }}
+          VCPKG_DEFAULT_HOST_TRIPLET: ${{ matrix.job.vcpkg-triplet }}
+        run: |
+          if ! $VCPKG_ROOT/vcpkg \
+            install \
+            --triplet ${{ matrix.job.vcpkg-triplet }} \
+            --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+              echo "$_1:"
+              echo "======"
+              cat "$_1"
+              echo "======"
+              echo ""
+            done
+            exit 1
+          fi
+          head -n 100 "${VCPKG_ROOT}/buildtrees/ffmpeg/build-${{ matrix.job.vcpkg-triplet }}-rel-out.log" || true
+        shell: bash
+
+      - name: Save vcpkg binary cache
+        if: ${{ false && github.ref == 'refs/heads/master' }}
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: ${{ matrix.job.target }}
+
+      - name: Set SODIUM_LIB_DIR (arm64)
+        # libsodium-sys ships no arm64 Windows prebuilt lib; point it at the vcpkg-built one
+        # (only for arm64 — leaving it unset lets x64 use the crate's bundled lib).
+        if: ${{ matrix.job.arch == 'aarch64' }}
+        shell: bash
+        run: echo "SODIUM_LIB_DIR=$VCPKG_ROOT/installed/${{ matrix.job.vcpkg-triplet }}/lib" >> "$GITHUB_ENV"
+
+      - name: Build rustdesk
+        run: |
+          # Windows: build RustDesk
+          # --hwcodec is shared by all Windows targets; per-target extras (e.g. --vram) come from the matrix
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec ${{ matrix.job.build-args }}
+          mv ./flutter/build/windows/${{ matrix.job.flutter-arch }}/runner/Release ./rustdesk
+
+          # Download usbmmidd_v2.zip and extract it to ./rustdesk
+          Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw 'usbmmidd_v2.zip: SHA-256 mismatch' }
+          Expand-Archive usbmmidd_v2.zip -DestinationPath .
+          Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+          Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
+          mv -Force .\usbmmidd_v2 ./rustdesk
+
+          # Download printer driver files and extract them to ./rustdesk
           try {
-              Get-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction Stop | Set-NetFirewallRule -RemoteAddress '100.64.0.0/10'
-              Write-Host "RDP firewall rules limited to Tailscale range."
-          } catch { Write-Host "::warning::Could not restrict RDP firewall rules: $($_.Exception.Message)" }
+            $suffix = ''
+            # Pin SHA-256 hashes in CI because an attacker who can replace the ZIPs
+            # could also replace the sha256sums file in the same release.
+            $checksum_driver = 'c4cf4d3b48c4d9079b243edc43bb1db03b076282bc259c9f49883e9db20fa8b5'
+            $checksum_adapter = 'e90e5d52c8807b4c6293c78a52479338715e0bf396b1b34802777b8c452e6781'
+            if ('${{ matrix.job.arch }}' -eq 'aarch64') {
+                $suffix = '-arm64'
+                $checksum_driver = '40c54efcb5d8d4c3907295d6f6421fbb3950a5302b198d3e8b34b96fb8a87009'
+                $checksum_adapter = 'f22341626fadef002800e52b7c41181e15726b1d51271de1d344df6b7982b7d5'
+            }
+            $baseUrl = 'https://github.com/rustdesk/hbb_common/releases/download/driver'
+            Invoke-WebRequest -Uri "$baseUrl/rustdesk_printer_driver_v4-1.4$suffix.zip" -OutFile rustdesk_printer_driver_v4-1.4.zip
+            Invoke-WebRequest -Uri "$baseUrl/printer_driver_adapter$suffix.zip" -OutFile printer_driver_adapter.zip
 
-          $Pass = $env:aa3
-          $Secure = ConvertTo-SecureString $Pass -AsPlainText -Force
-          Set-LocalUser -Name "runneradmin" -Password $Secure
-          if (-not (Get-LocalUser -Name $env:aa2 -ErrorAction SilentlyContinue)) {
-              New-LocalUser -Name $env:aa2 -Password $Secure -AccountNeverExpires
-              Add-LocalGroupMember Administrators $env:aa2
-              Add-LocalGroupMember "Remote Desktop Users" $env:aa2
-          }
-
-          # Display Resolution Setup (1600x1200)
-          Write-Host "Setting Display Resolution to 1600x1200..."
-          Add-Type -TypeDefinition @"
-          using System;
-          using System.Runtime.InteropServices;
-          [StructLayout(LayoutKind.Sequential)]
-          public struct DEVMODE {
-              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
-              public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
-              public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
-              public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
-              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
-              public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight; public int dmDisplayFlags; public int dmDisplayFrequency;
-          }
-          public class UserUtils {
-              [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DEVMODE devMode, int flags);
-          }
-          "@
-          $devMode = New-Object DEVMODE
-          $devMode.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($devMode)
-          $devMode.dmPelsWidth = 1600
-          $devMode.dmPelsHeight = 1200
-          $devMode.dmFields = 0x100000 -bor 0x80000
-          [UserUtils]::ChangeDisplaySettings([ref]$devMode, 0) | Out-Null
-          Write-Host "Display Resolution Updated."
-
-      # 2. تحميل الحزمة الأساسية
-      - name: Download & Extract App Bundle
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Write-Host "==== 2. DOWNLOADING APP BUNDLE ===="
-          $TempDir = Join-Path $env:TEMP 'AppBundle'
-          New-Item -Path $TempDir -ItemType Directory -Force | Out-Null
-          $BundleZip = Join-Path $env:TEMP 'app_bundle.zip'
-          # دالة فك ضغط آمنة (Expand-Archive في PowerShell 7 يرفض zip الخاص بـ Dropbox)
-          $HelperPath = Join-Path $env:TEMP 'Expand-Safe.ps1'
-          @'
-          function Expand-Safe([string]$Zip, [string]$Dest) {
-              New-Item -ItemType Directory -Force -Path $Dest | Out-Null
-              $sz = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
-              if (Test-Path $sz) {
-                  & $sz x $Zip "-o$Dest" -y -aoa | Out-Null
-                  if ($LASTEXITCODE -le 1) { return }
-                  Write-Host "7-Zip exit code $LASTEXITCODE, trying .NET fallback..."
-              }
-              Add-Type -AssemblyName System.IO.Compression.FileSystem
-              $destFull = [IO.Path]::GetFullPath($Dest)
-              $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
-              try {
-                  foreach ($e in $archive.Entries) {
-                      $rel = ($e.FullName -replace '\\', '/').TrimStart('/')
-                      $parts = @($rel.Split('/') | Where-Object { $_ -and $_ -ne '.' -and $_ -ne '..' })
-                      if ($parts.Count -eq 0) { continue }
-                      $target = Join-Path $destFull ($parts -join '\')
-                      if ($rel.EndsWith('/')) { New-Item -ItemType Directory -Force -Path $target | Out-Null; continue }
-                      New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
-                      [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target, $true)
-                  }
-              } finally { $archive.Dispose() }
-          }
-          '@ | Set-Content -Path $HelperPath -Encoding UTF8
-          . $HelperPath
-          $Success = $false
-          try {
-              $LinksText = Invoke-RestMethod -Uri $env:LINKS_LIST_URL
-              $Urls = $LinksText -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match "^http" }
+            $downloadsum_driver = Get-FileHash -Path rustdesk_printer_driver_v4-1.4.zip -Algorithm SHA256
+            $downloadsum_adapter = Get-FileHash -Path printer_driver_adapter.zip -Algorithm SHA256
+            if ($checksum_driver -eq $downloadsum_driver.Hash -and $checksum_adapter -eq $downloadsum_adapter.Hash) {
+                Write-Output "rustdesk_printer_driver_v4-1.4, checksums match, extract the file."
+                Expand-Archive rustdesk_printer_driver_v4-1.4.zip -DestinationPath .
+                mkdir ./rustdesk/drivers
+                Move-Item -Force ".\rustdesk_printer_driver_v4-1.4$suffix" ./rustdesk/drivers/RustDeskPrinterDriver
+                Expand-Archive printer_driver_adapter.zip -DestinationPath .
+                Move-Item -Force ".\printer_driver_adapter$suffix.dll" ./rustdesk/printer_driver_adapter.dll
+            } elseif ($checksum_driver -ne $downloadsum_driver.Hash) {
+                # `exit`, not `throw` or Write-Error: the catch below would swallow those and build without the driver.
+                Write-Output "::error::rustdesk_printer_driver_v4-1.4.zip: SHA-256 mismatch"
+                exit 1
+            } else {
+                Write-Output "::error::printer_driver_adapter.zip: SHA-256 mismatch"
+                exit 1
+            }
           } catch {
-              Write-Host "::warning::Could not read the links list: $($_.Exception.Message)"
-              $Urls = @()
-          }
-          foreach ($Url in $Urls) {
-              try {
-                  Write-Host "Trying Bundle Link: $Url"
-                  Invoke-WebRequest -Uri $Url -OutFile $BundleZip -UseBasicParsing -ErrorAction Stop -TimeoutSec 180
-                  Expand-Safe $BundleZip $TempDir
-                  $Success = $true; break
-              } catch {
-                  Write-Host "Link failed/corrupted: $($_.Exception.Message). Moving to next..."
-                  if (Test-Path $BundleZip) { Remove-Item $BundleZip -Force }
-              }
-          }
-          if ($Success) {
-              Write-Host "Bundle downloaded and extracted OK."
-              Get-ChildItem -Path $TempDir -Recurse -File | ForEach-Object { Write-Host "  - $($_.Name)" }
-          } else {
-              Write-Host "::warning::App bundle download FAILED on all links. Continuing without it (RustDesk/Tailscale/Dropbox/apps will be skipped)."
+              Write-Host "Ingore the printer driver error."
           }
 
-      # 3. تثبيت RustDesk من الحزمة (Direct access عبر Tailscale على بورت 21118)
-      - name: RustDesk Configuration
+      - name: Run the Rust tests
+        # x86_64 only: the tests are the same code on arm64, and that runner is the slow one.
+        if: ${{ false && matrix.job.arch == 'x86_64' }}
+        shell: bash
+        run: |
+          # The build's own features, so the tests see the code that ships.
+          FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec ${{ matrix.job.build-args }} --print-features)
+          cargo test --locked --release --lib --features "$FEATURES"
+          # Its Windows tests run nowhere else.
+          cargo test --locked --release -p clipboard
+
+      - name: find Runner.res
+        # Windows: find Runner.res (compiled from ./flutter/windows/runner/Runner.rc), copy to ./Runner.res
+        # Runner.rc does not contain actual version, but Runner.res does
         continue-on-error: true
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          "RUSTDESK_OK=0" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "::add-mask::$env:aa3"
-          $BundleDir = Join-Path $env:TEMP 'AppBundle'
-          $Installer = $null
-          if (Test-Path $BundleDir) {
-              $Installer = Get-ChildItem -Path $BundleDir -Filter "*rust*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          }
-          if (-not $Installer) {
-              Write-Host "::warning::RustDesk installer NOT found in the bundle. Skipping RustDesk."
-              exit 0
-          }
-          Write-Host "Installing RustDesk from bundle: $($Installer.Name)"
-          Start-Process $Installer.FullName -ArgumentList '--silent-install' | Out-Null
-          $rd = Join-Path $env:ProgramFiles 'RustDesk\rustdesk.exe'
-          for ($i = 0; $i -lt 48; $i++) {
-              if ((Test-Path $rd) -and (Get-Service RustDesk -ErrorAction SilentlyContinue)) { break }
-              Start-Sleep -Seconds 5
-          }
-          if (-not (Test-Path $rd) -or -not (Get-Service RustDesk -ErrorAction SilentlyContinue)) {
-              throw 'RustDesk executable or service did not appear within four minutes.'
-          }
+          runner_res=$(find . -name "Runner.res");
+          if [ "$runner_res" == "" ]; then
+            echo "Runner.res: not found";
+          else
+            echo "Runner.res: $runner_res";
+            cp $runner_res ./libs/portable/Runner.res;
+            echo "list ./libs/portable/Runner.res";
+            ls -l ./libs/portable/Runner.res;
+          fi
 
-          function Invoke-RustDeskCli {
-              param([Parameter(Mandatory=$true)][string[]]$Arguments)
-              $start = New-Object System.Diagnostics.ProcessStartInfo
-              $start.FileName = $rd
-              $start.UseShellExecute = $false
-              $start.CreateNoWindow = $true
-              $start.RedirectStandardOutput = $true
-              $start.RedirectStandardError = $true
-              foreach ($argument in $Arguments) { [void]$start.ArgumentList.Add($argument) }
-              $process = New-Object System.Diagnostics.Process
-              $process.StartInfo = $start
-              try {
-                  if (-not $process.Start()) { throw 'RustDesk CLI did not start.' }
-                  $stdoutTask = $process.StandardOutput.ReadToEndAsync()
-                  $stderrTask = $process.StandardError.ReadToEndAsync()
-                  if (-not $process.WaitForExit(20000)) {
-                      $process.Kill($true); $process.WaitForExit()
-                      throw 'RustDesk CLI timed out after 20 seconds.'
-                  }
-                  $stdout = $stdoutTask.GetAwaiter().GetResult()
-                  $stderr = $stderrTask.GetAwaiter().GetResult()
-                  if ($process.ExitCode -ne 0) { throw "RustDesk CLI exited with code $($process.ExitCode)." }
-                  if (($stdout + $stderr) -match 'Installation and administrative privileges required|Settings are disabled|Failed to') {
-                      throw 'RustDesk CLI reported an error; check service readiness and administrator privileges.'
-                  }
-                  return $stdout.Trim()
-              } finally { $process.Dispose() }
-          }
-          function Wait-DirectListener([int]$Seconds = 35) {
-              $deadline = (Get-Date).AddSeconds($Seconds)
-              do {
-                  $listeners = @(Get-NetTCPConnection -LocalPort 21118 -State Listen -ErrorAction SilentlyContinue)
-                  foreach ($listener in $listeners) {
-                      $owner = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
-                      if ($owner.ProcessName -eq 'rustdesk') { return $true }
-                  }
-                  Start-Sleep -Seconds 2
-              } while ((Get-Date) -lt $deadline)
-              return $false
-          }
+      - name: Download RustDeskTempTopMostWindow artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: ${{ true }}
+        with:
+          name: ${{ matrix.job.arch == 'aarch64' && 'topmostwindow-artifacts-ARM64' || 'topmostwindow-artifacts-x64' }}
+          path: "./rustdesk"
 
-          # إزالة قواعد الجدار الناري العامة وإبقاء قاعدة لشبكة Tailscale فقط
-          Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'RustDesk' } | Disable-NetFirewallRule
-          Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -like '*\RustDesk\rustdesk.exe' } | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' } | Disable-NetFirewallRule
-          Get-NetFirewallRule -DisplayName 'RustDesk Tailnet Only' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-          New-NetFirewallRule -DisplayName 'RustDesk Tailnet Only' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 21118 -RemoteAddress '100.64.0.0/10' -Program $rd -Profile Any | Out-Null
+      - name: Upload copy
+        shell: bash
+        run: mv rustdesk/rustdesk.exe "rustdesk/RustDesk${{ matrix.copy }}.exe"
 
-          $settings = [ordered]@{
-              'custom-rendezvous-server' = '127.0.0.1'
-              'stop-service'             = 'N'
-              'approve-mode'             = 'password'
-              'verification-method'      = 'use-permanent-password'
-              'direct-access-port'       = '21118'
-              'direct-server'            = 'Y'
-          }
-          $ready = $false
-          for ($attempt = 1; $attempt -le 3; $attempt++) {
-              Write-Host "RustDesk configuration attempt $attempt/3"
-              try {
-                  if ((Get-Service RustDesk).Status -ne 'Running') { Start-Service RustDesk }
-                  $workerReady = $false
-                  for ($i = 0; $i -lt 20; $i++) {
-                      $worker = Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" | Where-Object { $_.CommandLine -match '(?:^|\s)--server(?:\s|$)' }
-                      if ($worker) { $workerReady = $true; break }
-                      Start-Sleep -Seconds 3
-                  }
-                  if (-not $workerReady) { throw 'RustDesk service is running but its --server worker is missing.' }
-                  foreach ($entry in $settings.GetEnumerator()) {
-                      $null = Invoke-RustDeskCli -Arguments @('--option', $entry.Key, $entry.Value)
-                      Start-Sleep -Milliseconds 500
-                      $actual = Invoke-RustDeskCli -Arguments @('--option', $entry.Key)
-                      if ($actual -ne $entry.Value) { throw "RustDesk did not confirm option $($entry.Key)." }
-                      Write-Host "Verified option: $($entry.Key)"
-                  }
-                  $passwordResult = Invoke-RustDeskCli -Arguments @('--password', $env:aa3)
-                  if ($passwordResult -notmatch '(?im)^Done!\s*$') { throw 'RustDesk did not acknowledge the permanent password.' }
-                  $passwordResult = $null
-                  if (-not (Wait-DirectListener 35)) { throw 'Settings were verified but the RustDesk listener has not started.' }
-                  Restart-Service RustDesk -Force
-                  Start-Sleep -Seconds 5
-                  if (-not (Wait-DirectListener 45)) { throw 'RustDesk listener did not return after service restart.' }
-                  foreach ($entry in $settings.GetEnumerator()) {
-                      $actual = Invoke-RustDeskCli -Arguments @('--option', $entry.Key)
-                      if ($actual -ne $entry.Value) { throw "Option $($entry.Key) did not persist after restart." }
-                  }
-                  $ready = $true
-                  break
-              } catch {
-                  Write-Warning $_.Exception.Message
-                  if ($attempt -lt 3) {
-                      Stop-Service RustDesk -Force -ErrorAction SilentlyContinue
-                      Get-Process rustdesk -ErrorAction SilentlyContinue | Stop-Process -Force
-                      Start-Sleep -Seconds 2
-                      Start-Service RustDesk
-                      Start-Sleep -Seconds 5
-                  }
-              }
-          }
-          if (-not $ready) { throw 'RustDesk direct access was not verified (see warnings above).' }
-
-          $rdId = 'unavailable'
-          try { $rdId = Invoke-RustDeskCli -Arguments @('--get-id') } catch { Write-Host "Could not read RustDesk ID (not needed for direct access)." }
-          "RUSTDESK_OK=1" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "RUSTDESK_ID=$rdId" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "RustDesk direct-access listener is ready on port 21118 (Tailscale only)."
-
-      # 3.1 رفع بيانات RustDesk إلى Dropbox (مجلد connect_github)
-      - name: Upload RustDesk Info to Dropbox
-        continue-on-error: true
-        shell: python
-        run: |
-          import os, json, sys
-          from urllib.request import Request, urlopen
-          from urllib.parse import urlencode
-
-          if os.environ.get('RUSTDESK_OK') != '1':
-              print("::warning::RustDesk was not set up, nothing to upload.")
-              sys.exit(0)
-
-          run_id = os.environ.get('GITHUB_RUN_ID', '000000')
-          api_file = os.path.join(os.environ['TEMP'], 'AppBundle', 'drop_api.txt')
-          if not os.path.exists(api_file):
-              print(f"::warning::drop_api.txt not found at {api_file}. Skipping Dropbox upload.")
-              sys.exit(0)
-
-          creds = {}
-          with open(api_file, 'r', encoding='utf-8') as f:
-              for line in f:
-                  if '=' in line:
-                      k, v = line.strip().split('=', 1)
-                      creds[k.strip()] = v.strip()
-
-          data = urlencode({'grant_type': 'refresh_token', 'refresh_token': creds['refresh_token'], 'client_id': creds['client_id'], 'client_secret': creds['client_secret']}).encode('utf-8')
-          req = Request('https://api.dropboxapi.com/oauth2/token', data=data, method='POST')
-          with urlopen(req) as response:
-              access_token = json.loads(response.read().decode())['access_token']
-
-          def upload(file_path, dropbox_path):
-              api_arg = json.dumps({"path": dropbox_path, "mode": "overwrite"})
-              with open(file_path, 'rb') as f: file_data = f.read()
-              req = Request('https://content.dropboxapi.com/2/files/upload', data=file_data, method='POST')
-              req.add_header('Authorization', f'Bearer {access_token}')
-              req.add_header('Dropbox-API-Arg', api_arg)
-              req.add_header('Content-Type', 'application/octet-stream')
-              with urlopen(req) as response: print(f"Uploaded {dropbox_path}: {response.status}")
-
-          try:
-              fname = f"rustdesk_{run_id}.txt"
-              with open(fname, 'w', encoding='utf-8') as f:
-                  f.write(f"RustDesk ID (local only, public server disabled): {os.environ.get('RUSTDESK_ID', '')}\n")
-                  f.write("Direct access port: 21118 (via Tailscale)\n")
-                  f.write(f"Password: {os.environ.get('aa3', '')}\n")
-              upload(fname, f"/connect_github/{fname}")
-          except Exception as e:
-              print(f"::warning::RustDesk upload error: {e}")
-
-      # 4. تثبيت Tailscale من الحزمة والاتصال بالمفتاح
-      - name: Tailscale Setup
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          "TAILSCALE_OK=0" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          $ExtractDir = Join-Path $env:TEMP 'AppBundle'
-          $TsInstaller = $null; $KeyFile = $null
-          if (Test-Path $ExtractDir) {
-              $TsInstaller = Get-ChildItem -Path $ExtractDir -Filter "*tailscale*.msi" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-              $KeyFile = Get-ChildItem -Path $ExtractDir -Filter "key$($env:KEY_CHOICE).txt" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          }
-          if (-not $TsInstaller) { Write-Host "::warning::Tailscale MSI NOT found in the bundle. Skipping Tailscale."; exit 0 }
-          if (-not $KeyFile) { Write-Host "::warning::key$($env:KEY_CHOICE).txt NOT found in the bundle. Skipping Tailscale."; exit 0 }
-
-          Write-Host "Installing Tailscale from bundle: $($TsInstaller.Name)"
-          $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$($TsInstaller.FullName)`"", '/quiet', '/norestart' -Wait -PassThru
-          if ($p.ExitCode -notin @(0, 1641, 3010)) { throw "Tailscale MSI install failed with code $($p.ExitCode)" }
-          $ts = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
-          for ($i = 0; $i -lt 30; $i++) { if (Test-Path $ts) { break }; Start-Sleep -Seconds 2 }
-          if (-not (Test-Path $ts)) { throw 'Tailscale executable missing after install.' }
-          $svc = Get-Service Tailscale -ErrorAction SilentlyContinue
-          if ($svc -and $svc.Status -ne 'Running') { Start-Service Tailscale }
-          Start-Sleep -Seconds 5
-
-          $Encoded = (Get-Content $KeyFile.FullName -Raw).Trim()
-          $RealKey = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($Encoded)).Trim()
-          Write-Host "::add-mask::$RealKey"
-
-          $hostname = "RDP-Professional-$($env:GITHUB_RUN_ID)"
-          $upOk = $false
-          for ($a = 1; $a -le 3; $a++) {
-              Write-Host "Tailscale up attempt $a/3"
-              & $ts up "--authkey=$RealKey" --accept-dns=false "--hostname=$hostname"
-              if ($LASTEXITCODE -eq 0) { $upOk = $true; break }
-              Start-Sleep -Seconds 5
-          }
-          if (-not $upOk) { throw 'Tailscale authentication failed. Check the auth key (expired/used?), device approval and tailnet policy.' }
-
-          $ip = ''
-          for ($i = 0; $i -lt 20; $i++) {
-              $ip = ((& $ts ip -4) | Select-Object -First 1)
-              if ($ip -match '^100\.\d+\.\d+\.\d+$') { break }
-              Start-Sleep -Seconds 3
-          }
-          if ($ip -notmatch '^100\.\d+\.\d+\.\d+$') { throw 'No Tailscale IPv4 address was assigned.' }
-          "TAILSCALE_IP=$ip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "TAILSCALE_OK=1" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-
-          Write-Host "`n=============================="
-          Write-Host "Tailscale IP:         $ip"
-          Write-Host "RustDesk direct:      ${ip}:21118"
-          Write-Host "RDP:                  ${ip}:3389"
-          Write-Host "User:                 runneradmin  /  $($env:aa2)"
-          Write-Host "(Password: same as aa3, uploaded to Dropbox)"
-          Write-Host "=============================="
-          @"
-          ## Connection
-          - Tailscale IP: **$ip**
-          - RustDesk direct address: **${ip}:21118**
-          - RDP: **${ip}:3389** (user: runneradmin or $($env:aa2))
-          "@ | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-
-      # 4.1 رفع بيانات Tailscale إلى Dropbox (مجلد connect_github)
-      - name: Upload Tailscale Info to Dropbox
-        continue-on-error: true
-        shell: python
-        run: |
-          import os, json, sys
-          from urllib.request import Request, urlopen
-          from urllib.parse import urlencode
-
-          if os.environ.get('TAILSCALE_OK') != '1':
-              print("::warning::Tailscale was not set up, nothing to upload.")
-              sys.exit(0)
-
-          run_id = os.environ.get('GITHUB_RUN_ID', '000000')
-          api_file = os.path.join(os.environ['TEMP'], 'AppBundle', 'drop_api.txt')
-          if not os.path.exists(api_file):
-              print(f"::warning::drop_api.txt not found at {api_file}. Skipping Dropbox upload.")
-              sys.exit(0)
-
-          creds = {}
-          with open(api_file, 'r', encoding='utf-8') as f:
-              for line in f:
-                  if '=' in line:
-                      k, v = line.strip().split('=', 1)
-                      creds[k.strip()] = v.strip()
-
-          data = urlencode({'grant_type': 'refresh_token', 'refresh_token': creds['refresh_token'], 'client_id': creds['client_id'], 'client_secret': creds['client_secret']}).encode('utf-8')
-          req = Request('https://api.dropboxapi.com/oauth2/token', data=data, method='POST')
-          with urlopen(req) as response:
-              access_token = json.loads(response.read().decode())['access_token']
-
-          def upload(file_path, dropbox_path):
-              api_arg = json.dumps({"path": dropbox_path, "mode": "overwrite"})
-              with open(file_path, 'rb') as f: file_data = f.read()
-              req = Request('https://content.dropboxapi.com/2/files/upload', data=file_data, method='POST')
-              req.add_header('Authorization', f'Bearer {access_token}')
-              req.add_header('Dropbox-API-Arg', api_arg)
-              req.add_header('Content-Type', 'application/octet-stream')
-              with urlopen(req) as response: print(f"Uploaded {dropbox_path}: {response.status}")
-
-          try:
-              ip = os.environ.get('TAILSCALE_IP', '')
-              fname = f"tailscale_{run_id}.txt"
-              with open(fname, 'w', encoding='utf-8') as f:
-                  f.write(f"Tailscale IPv4: {ip}\n")
-                  f.write(f"RustDesk direct address: {ip}:21118\n")
-                  f.write(f"RDP address: {ip}:3389\n")
-                  f.write(f"Users: runneradmin / {os.environ.get('aa2', '')}\n")
-                  f.write(f"Password: {os.environ.get('aa3', '')}\n")
-              upload(fname, f"/connect_github/{fname}")
-          except Exception as e:
-              print(f"::warning::Tailscale upload error: {e}")
-
-      # 5. استخراج الملفات الداخلية
-      - name: Deploy Important Files to Desktop
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $HelperPath = Join-Path $env:TEMP 'Expand-Safe.ps1'
-          if (Test-Path $HelperPath) { . $HelperPath } else { function Expand-Safe([string]$Zip, [string]$Dest) { Expand-Archive -Path $Zip -DestinationPath $Dest -Force } }
-          $BundleDir = Join-Path $env:TEMP 'AppBundle'
-          $DesktopPath = Join-Path $env:USERPROFILE 'Desktop'
-          function Download-And-Verify($TxtFile, $DestPath) {
-              if (Test-Path $TxtFile) {
-                  $Urls = Get-Content $TxtFile | ForEach-Object { $_.Trim() } | Where-Object { $_ -match "^http" }
-                  $TempZip = Join-Path $env:TEMP "verify_$(Get-Random).zip"
-                  foreach ($Url in $Urls) {
-                      try {
-                          Invoke-WebRequest -Uri $Url -OutFile $TempZip -UseBasicParsing -ErrorAction Stop -TimeoutSec 120
-                          New-Item -Path $DestPath -ItemType Directory -Force | Out-Null
-                          Expand-Safe $TempZip $DestPath
-                          Remove-Item $TempZip -Force
-                          return $true
-                      } catch { if (Test-Path $TempZip) { Remove-Item $TempZip -Force } }
-                  }
-              }
-              return $false
-          } 
-          $File1 = Get-ChildItem -Path $BundleDir -Filter "Link ZIP_URL.txt" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($File1) {
-              $DesktopExtract = Join-Path $env:TEMP 'DesktopFiles'
-              if (Download-And-Verify $File1.FullName $DesktopExtract) {
-                  Get-ChildItem -Path $DesktopExtract -Recurse -File | ForEach-Object { Move-Item $_.FullName $DesktopPath -Force -ErrorAction SilentlyContinue }
-              }
-          }
-          $File2 = Get-ChildItem -Path $BundleDir -Filter "*THREE_ZIP_URL*.txt" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($File2) {
-              $ThreeDir = Join-Path $env:TEMP 'THREE_EXTRACTED'
-              Download-And-Verify $File2.FullName $ThreeDir | Out-Null
-          }
-
-      # 6. تثبيت المتصفحات والكيرنل (NST Browser باستخدام SendKeys)
-      - name: Browser & Kernel Setup
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $HelperPath = Join-Path $env:TEMP 'Expand-Safe.ps1'
-          if (Test-Path $HelperPath) { . $HelperPath } else { function Expand-Safe([string]$Zip, [string]$Dest) { Expand-Archive -Path $Zip -DestinationPath $Dest -Force } }
-          $BundleDir = Join-Path $env:TEMP 'AppBundle'
-          $ThreeDir = Join-Path $env:TEMP 'THREE_EXTRACTED'
-          
-          # NST Browser - تثبيت تفاعلي باستخدام محاكاة المفاتيح
-          $NstInst = Get-ChildItem -Path $BundleDir -Filter "*nst*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($NstInst) {
-              Write-Host "Starting NST Browser installation with UI automation..."
-              Start-Process -FilePath $NstInst.FullName
-              Start-Sleep -Seconds 5 # انتظار نافذة اختيار اللغة
-              
-              $wshell = New-Object -ComObject WScript.Shell
-              
-              # الصفحة 1: اختيار اللغة
-              if ($wshell.AppActivate("Installer Language")) {
-                  Write-Host "Language window detected. Pressing OK..."
-                  $wshell.SendKeys("{ENTER}")
-                  Start-Sleep -Seconds 3
-              }
-              
-              # الصفحة 2 و 3: خيارات التثبيت والمسار
-              if ($wshell.AppActivate("Nstbrowser Setup")) {
-                  Write-Host "Setup window detected. Pressing Next and Install..."
-                  $wshell.SendKeys("{ENTER}") # Next
-                  Start-Sleep -Seconds 2
-                  $wshell.SendKeys("{ENTER}") # Install
-                  Start-Sleep -Seconds 15 # انتظار انتهاء التثبيت
-                  $wshell.SendKeys("{ENTER}") # Finish
-              }
-              Write-Host "NST Browser installation completed."
-              
-              # استخراج الكيرنل
-              $NstK = Get-ChildItem -Path $ThreeDir -Filter "nstchrome.zip" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-              if ($NstK) {
-                  $NstDest = "C:\Users\runneradmin\.nst-agent\download\kernels\nstchrome"
-                  New-Item -ItemType Directory -Path $NstDest -Force | Out-Null
-                  Expand-Safe $NstK.FullName $NstDest
-              }
-          } 
-
-          # BitBrowser
-          $BitInst = Get-ChildItem -Path $BundleDir -Filter "*BitBrowser*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($BitInst) {
-              Start-Process -FilePath $BitInst.FullName -ArgumentList "/S", "/allusers", "/norestart" -Wait
-              $BitK = Get-ChildItem -Path $ThreeDir -Filter "bitchrom.zip" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-              if ($BitK) {
-                  $BitDest = "C:\Users\runneradmin\AppData\Roaming\BitBrowser\Chrome-bin"
-                  New-Item -ItemType Directory -Path $BitDest -Force | Out-Null
-                  Expand-Safe $BitK.FullName $BitDest
-              }
-          } 
-
-      # 7. تثبيت NoMachine
-      - name: Install NoMachine
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $NmInstaller = Get-ChildItem -Path (Join-Path $env:TEMP 'AppBundle') -Filter "*nomachine*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($NmInstaller) { Start-Process -FilePath $NmInstaller.FullName -ArgumentList "/VERYSILENT", "/NORESTART" -Wait }
-
-      # 8. العداد الذكي مع إشعارات تفاعلية
-      - name: Keep Session Alive with Interactive Alerts
-        shell: pwsh
-        run: |
-          Write-Host "==== SETUP COMPLETED. STARTING TIMER ===="
-          if ($env:TAILSCALE_OK -eq '1') {
-              Write-Host "Connect now -> RustDesk direct: $($env:TAILSCALE_IP):21118  |  RDP: $($env:TAILSCALE_IP):3389"
-          } else {
-              Write-Host "::warning::Tailscale is NOT connected in this run. Check the warnings above."
-          }
-          $KeepAliveMinutes = [int]$env:TIME_JOB
-          $startTime = Get-Date
-          $endTime = $startTime.AddMinutes($KeepAliveMinutes)
-          
-          $alertedTimes = @(60, 30, 15, 5)
-          Add-Type -AssemblyName PresentationFramework
-
-          Write-Host "Running custom timer for $KeepAliveMinutes minutes..."
-          
-          while ((Get-Date) -lt $endTime) {
-              $remaining = [math]::Ceiling(($endTime - (Get-Date)).TotalMinutes)
-              
-              if ($remaining -in $alertedTimes) {
-                  $msg = "Session is running. $remaining minutes remaining before file check."
-                  $title = "GitHub Actions Timer - $remaining Minutes Left"
-                  
-                  Write-Host "Showing interactive alert for $remaining minutes..."
-                  $result = [System.Windows.MessageBox]::Show($msg, $title, 'YesNo', 'Information')
-                  
-                  $alertedTimes = $alertedTimes | Where-Object { $_ -ne $remaining }
-              }
-              
-              Start-Sleep -Seconds 10
-          }
-
-          $StopFile = "C:\stop11stop.txt"
-          if (Test-Path $StopFile) {
-              Write-Host "File [$StopFile] FOUND. Waiting for GitHub forced timeout..."
-              while($true) { Start-Sleep -Seconds 3600 }
-          } else {
-              Write-Host "File [$StopFile] NOT found. Closing script now."
-          }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RustDesk${{ matrix.copy }}
+          path: ./rustdesk
