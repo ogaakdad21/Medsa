@@ -9,7 +9,7 @@ env:
 
 jobs:
   deployment:
-    runs-on: windows-latest
+    runs-on: [self-hosted, windows, win10]
     timeout-minutes: 800
     steps:
       - name: Checkout repository
